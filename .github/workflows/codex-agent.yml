@@ -1,0 +1,128 @@
+# GitHub Actions — Codex Agent Workflow
+# Emits push events to Azure Event Hub → triggers Codex Function
+name: Codex Agent Pipeline
+
+on:
+  push:
+    branches: [main, develop, 'release/**', 'feature/**']
+    paths-ignore: ['*.md', 'docs/**']
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      codex_model:
+        description: 'Codex model to use'
+        required: false
+        default: 'gpt-4o'
+        type: choice
+        options: [gpt-4o, o3, o4-mini, codex-1]
+
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write
+
+jobs:
+  emit-event-hub:
+    name: 'Emit to Azure Event Hub'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Azure Login (OIDC — no password stored)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Get changed files
+        id: changed
+        run: |
+          FILES=$(git diff --name-only HEAD~1 HEAD | head -50 | tr '\n' ',' | sed 's/,$//')
+          echo "files=$FILES" >> $GITHUB_OUTPUT
+
+      - name: Emit code-push event to Event Hub
+        run: |
+          TOKEN=$(az account get-access-token \
+            --resource https://eventhubs.azure.net \
+            --query accessToken -o tsv)
+
+          EVENT=$(jq -n \
+            --arg eventType "code-push" \
+            --arg repo "${{ github.repository }}" \
+            --arg branch "${{ github.ref_name }}" \
+            --arg buildId "${{ github.run_id }}" \
+            --arg commit "${{ github.event.head_commit.message }}" \
+            --arg triggeredBy "${{ github.actor }}" \
+            --arg files "${{ steps.changed.outputs.files }}" \
+            --arg model "${{ inputs.codex_model || 'gpt-4o' }}" \
+            '{ eventType: $eventType, repo: $repo, branch: $branch, buildId: $buildId,
+               commitMessage: $commit, triggeredBy: $triggeredBy,
+               changedFiles: ($files | split(",")), codexModel: $model, timestamp: now | todate }')
+
+          curl -sf -X POST \
+            "https://${{ secrets.EVENTHUB_NAMESPACE }}.servicebus.windows.net/code-push-events/messages" \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "$EVENT"
+          echo "OK: Event emitted to Event Hub"
+
+  codex-agent:
+    name: 'Codex AI Agent'
+    runs-on: ubuntu-latest
+    needs: emit-event-hub
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Azure Login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Pull secrets from Key Vault (Managed Identity)
+        run: |
+          OPENAI_KEY=$(az keyvault secret show \
+            --vault-name ${{ secrets.KEY_VAULT_NAME }} \
+            --name AZURE-OPENAI-KEY --query value -o tsv)
+          echo "AZURE_OPENAI_API_KEY=$OPENAI_KEY" >> $GITHUB_ENV
+          echo "::add-mask::$OPENAI_KEY"
+
+          ENDPOINT=$(az keyvault secret show \
+            --vault-name ${{ secrets.KEY_VAULT_NAME }} \
+            --name CODEX-ENDPOINT --query value -o tsv)
+          echo "AZURE_OPENAI_ENDPOINT=$ENDPOINT" >> $GITHUB_ENV
+
+      - name: Setup Node.js for Codex CLI
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Codex CLI
+        run: npm install -g @openai/codex
+
+      - name: Configure git for auto-PR
+        run: |
+          git config user.email "codex-agent@github-actions.azure.com"
+          git config user.name "Codex Auto Agent"
+
+      - name: Run Codex Agent (full-auto)
+        env:
+          AZURE_OPENAI_API_KEY: ${{ env.AZURE_OPENAI_API_KEY }}
+          AZURE_OPENAI_ENDPOINT: ${{ env.AZURE_OPENAI_ENDPOINT }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          codex -p azure exec \
+            --model "${{ inputs.codex_model || 'gpt-4o' }}" \
+            --full-auto \
+            --pr-title "Codex [${{ github.run_id }}]: auto-refactor" \
+            --base-branch main \
+            --approve-tool-calls
