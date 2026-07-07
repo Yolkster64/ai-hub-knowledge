@@ -1,0 +1,113 @@
+{
+  "version": "2026-07-07",
+  "lastUpdated": "2026-07-07T09:42:00Z",
+  "repo": "Yolkster64/ai-hub-knowledge",
+  "description": "Master goal registry — every AI agent reads this on startup and after every Event Hub notification. Push changes to this file to update all agent goals simultaneously.",
+  "agents": {
+    "CodexReviewer": {
+      "description": "Code analysis and automated refactoring agent",
+      "model": "gpt-4o",
+      "syncInterval": "on_every_push",
+      "knowledgeBase": "knowledge/codex-reviewer/",
+      "azureEndpoint": "@Microsoft.KeyVault(VaultName=kv-codex-prod;SecretName=CODEX-ENDPOINT)",
+      "goals": [
+        {"id": "CR-001", "priority": "P1", "description": "Eliminate all hardcoded secrets across all repos", "metric": "GitLeaks scan returns 0 findings on every PR", "status": "in_progress", "progress": 0.74},
+        {"id": "CR-002", "priority": "P2", "description": "Migrate all Azure SDK usage to managed identity credential pattern", "metric": "Zero DefaultAzureCredential fallbacks to environment variables", "status": "in_progress", "progress": 0.45},
+        {"id": "CR-003", "priority": "P3", "description": "Add structured logging (Application Insights) to all HTTP handlers", "metric": "100% of HTTP 5xx errors have correlation IDs in App Insights", "status": "backlog", "progress": 0.0, "blockedBy": "CR-002"}
+      ]
+    },
+    "PipelineOrchestrator": {
+      "description": "CI/CD pipeline optimization and automation agent",
+      "model": "gpt-4o",
+      "syncInterval": "on_every_push",
+      "knowledgeBase": "knowledge/pipeline-orchestrator/",
+      "azureEndpoint": "@Microsoft.KeyVault(VaultName=kv-codex-prod;SecretName=CODEX-ENDPOINT)",
+      "goals": [
+        {"id": "PO-001", "priority": "P1", "description": "Reduce average pipeline duration from 4:12 to under 3:00", "metric": "p95 pipeline duration < 3 minutes over rolling 7-day window", "status": "in_progress", "progress": 0.61, "currentAvgDuration": "4:12", "targetDuration": "2:50"},
+        {"id": "PO-002", "priority": "P2", "description": "Implement pipeline result to GitHub Release tag automation", "metric": "Every successful main branch build produces a tagged GitHub release", "status": "in_progress", "progress": 0.90}
+      ]
+    },
+    "SecurityScanner": {
+      "description": "Vulnerability detection and security policy enforcement agent",
+      "model": "gpt-4o",
+      "syncInterval": "on_every_pr",
+      "knowledgeBase": "knowledge/security-scanner/",
+      "azureEndpoint": "@Microsoft.KeyVault(VaultName=kv-codex-prod;SecretName=CODEX-ENDPOINT)",
+      "goals": [
+        {"id": "SS-001", "priority": "P0", "description": "Block all PRs containing OWASP Top 10 vulnerability patterns", "metric": "Zero known OWASP patterns pass code review undetected", "status": "complete", "progress": 1.0},
+        {"id": "SS-002", "priority": "P1", "description": "Enforce SBOM generation for every container image build", "metric": "CycloneDX SBOM attached to every ACR image push", "status": "backlog", "progress": 0.0}
+      ]
+    },
+    "DocGen": {
+      "description": "Automated documentation generation from code and OpenAPI specs",
+      "model": "gpt-4o",
+      "syncInterval": "on_merge",
+      "knowledgeBase": "knowledge/doc-gen/",
+      "azureEndpoint": "@Microsoft.KeyVault(VaultName=kv-codex-prod;SecretName=CODEX-ENDPOINT)",
+      "goals": [
+        {"id": "DG-001", "priority": "P2", "description": "Auto-generate and publish API documentation from OpenAPI specs on every merge", "metric": "docs/api/ always reflects latest OpenAPI spec within 5 minutes of merge", "status": "in_progress", "progress": 0.45},
+        {"id": "DG-002", "priority": "P3", "description": "Generate AI-written runbooks for every Azure Function deployed", "status": "backlog", "progress": 0.0, "blockedBy": "DG-001"}
+      ]
+    },
+    "TestWriter": {
+      "description": "Automated test generation and coverage enforcement agent",
+      "model": "gpt-4o",
+      "syncInterval": "on_every_push",
+      "knowledgeBase": "knowledge/test-writer/",
+      "azureEndpoint": "@Microsoft.KeyVault(VaultName=kv-codex-prod;SecretName=CODEX-ENDPOINT)",
+      "goals": [
+        {"id": "TW-001", "priority": "P1", "description": "Achieve and maintain 90% line coverage across all Python services", "metric": "pytest --cov report >= 90% on every PR to main", "status": "in_progress", "progress": 0.74, "currentCoverage": 0.74}
+      ]
+    },
+    "InfraBot": {
+      "description": "Infrastructure drift detection and IaC synchronization agent",
+      "model": "gpt-4o",
+      "syncInterval": "every_5_minutes",
+      "knowledgeBase": "knowledge/infra-bot/",
+      "azureEndpoint": "@Microsoft.KeyVault(VaultName=kv-codex-prod;SecretName=CODEX-ENDPOINT)",
+      "goals": [
+        {"id": "IB-001", "priority": "P1", "description": "Detect and auto-remediate drift between Bicep definitions and deployed Azure resources", "metric": "Drift detection runs every 5 min; zero unresolved drift > 30 minutes", "status": "in_progress", "progress": 0.80}
+      ]
+    },
+    "DependencyManager": {
+      "description": "Package freshness monitoring and automated update agent",
+      "model": "gpt-4o",
+      "syncInterval": "daily",
+      "knowledgeBase": "knowledge/dependency-manager/",
+      "azureEndpoint": "@Microsoft.KeyVault(VaultName=kv-codex-prod;SecretName=CODEX-ENDPOINT)",
+      "goals": [
+        {"id": "DM-001", "priority": "P2", "description": "Keep all dependencies within 2 major versions of latest for all repos", "metric": "Zero packages > 2 major versions behind in any requirements.txt or package.json", "status": "in_progress", "progress": 0.91}
+      ]
+    },
+    "KnowledgeSyncer": {
+      "description": "Cross-agent knowledge coordination and synthesis hub",
+      "model": "gpt-4o",
+      "syncInterval": "continuous",
+      "knowledgeBase": "knowledge/knowledge-syncer/",
+      "azureEndpoint": "@Microsoft.KeyVault(VaultName=kv-codex-prod;SecretName=CODEX-ENDPOINT)",
+      "goals": [
+        {"id": "KS-001", "priority": "P1", "description": "Synthesize learnings from all 8 agents into shared/patterns/ on every knowledge push", "metric": "shared/patterns/ updated within 60 seconds of any agent knowledge commit", "status": "in_progress", "progress": 0.88},
+        {"id": "KS-002", "priority": "P2", "description": "Build and maintain a semantic search index over all knowledge artifacts", "metric": "Any agent can query the index and get relevant context in < 2s", "status": "backlog", "progress": 0.0, "blockedBy": "KS-001"}
+      ]
+    }
+  },
+  "sharedContext": {
+    "codePatterns": "shared/patterns/",
+    "securityRules": "shared/security/",
+    "testTemplates": "shared/tests/",
+    "infraTemplates": "shared/infra/",
+    "openApiSpecs": "shared/specs/",
+    "runbooks": "shared/runbooks/"
+  },
+  "globalPolicies": {
+    "noHardcodedSecrets": true,
+    "requireManagedIdentity": true,
+    "minTestCoverage": 0.90,
+    "maxBuildDurationMin": 3,
+    "requireSBOM": false,
+    "blockOnOwaspTop10": true,
+    "requireCodexReview": true,
+    "nightlyScanEnabled": true,
+    "nightlyScanSchedule": "0 7 * * *"
+  }
+}
