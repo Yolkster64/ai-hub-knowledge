@@ -1,0 +1,208 @@
+# Azure Codex Pipeline Framework — Full Auto Pipeline
+# Key Vault + Event Hub + Codex Agent + Auto-PR
+# Generated: 2026-07-07 | John / Austin TX
+
+name: '$(Date:yyyyMMdd)$(Rev:.r) Codex Auto Pipeline'
+
+trigger:
+  branches:
+    include:
+      - main
+      - develop
+      - 'release/*'
+      - 'feature/*'
+  paths:
+    exclude:
+      - '*.md'
+      - 'docs/**'
+
+pr:
+  branches:
+    include:
+      - main
+      - develop
+  autoCancel: true
+
+schedules:
+  - cron: '0 2 * * *'
+    displayName: Nightly Codex Scan
+    branches:
+      include:
+        - main
+    always: true
+
+variables:
+  - group: kv-codex-secrets
+  - group: codex-pipeline-config
+  - name: agentPool
+    value: ubuntu-latest
+  - name: functionAppName
+    value: func-codex-orchestrator
+  - name: resourceGroup
+    value: rg-codex-dev
+  - name: azureSubscription
+    value: sc-codex-prod
+
+parameters:
+  - name: deployEnvironment
+    displayName: Target Environment
+    type: string
+    default: staging
+    values: [dev, staging, production]
+  - name: runCodexAgent
+    displayName: Run Codex AI Agent
+    type: boolean
+    default: true
+  - name: codexModel
+    displayName: Codex Model
+    type: string
+    default: gpt-4o
+    values: [gpt-4o, o3, o4-mini, codex-1]
+
+stages:
+  - stage: SecretInjection
+    displayName: 'Pull Secrets from Key Vault'
+    jobs:
+      - job: InjectSecrets
+        pool:
+          vmImage: $(agentPool)
+        steps:
+          - task: AzureKeyVault@2
+            inputs:
+              azureSubscription: $(azureSubscription)
+              KeyVaultName: kv-codex-prod
+              SecretsFilter: 'AZURE-OPENAI-KEY,GITHUB-PAT,CODEX-ENDPOINT'
+              RunAsPreJob: true
+
+  - stage: EmitPipelineEvent
+    displayName: 'Emit Event Hub Trigger'
+    dependsOn: SecretInjection
+    jobs:
+      - job: EmitEvent
+        pool:
+          vmImage: $(agentPool)
+        steps:
+          - task: AzureCLI@2
+            displayName: 'Send pipeline-start to Event Hub'
+            inputs:
+              azureSubscription: $(azureSubscription)
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                TOKEN=$(az account get-access-token --resource https://eventhubs.azure.net --query accessToken -o tsv)
+                curl -s -X POST "https://evhns-codex-prod.servicebus.windows.net/pipeline-events/messages" \
+                  -H "Authorization: Bearer $TOKEN" \
+                  -H "Content-Type: application/json" \
+                  -d '{"eventType":"pipeline-start","buildId":"$(Build.BuildId)","branch":"$(Build.SourceBranchName)"}'
+
+  - stage: CodexAgent
+    displayName: 'Run Codex AI Agent'
+    dependsOn: EmitPipelineEvent
+    condition: and(succeeded(), eq('${{ parameters.runCodexAgent }}', true))
+    jobs:
+      - job: RunCodexAgent
+        pool:
+          vmImage: $(agentPool)
+        timeoutInMinutes: 30
+        steps:
+          - task: AzureKeyVault@2
+            inputs:
+              azureSubscription: $(azureSubscription)
+              KeyVaultName: kv-codex-prod
+              SecretsFilter: 'AZURE-OPENAI-KEY,GITHUB-PAT,CODEX-ENDPOINT'
+              RunAsPreJob: true
+          - checkout: self
+            fetchDepth: 0
+            persistCredentials: true
+          - script: pip install --quiet openai>=1.0 gitpython requests
+            displayName: 'Install Codex dependencies'
+          - script: |
+              export AZURE_OPENAI_API_KEY="$(AZURE-OPENAI-KEY)"
+              export AZURE_OPENAI_ENDPOINT="$(CODEX-ENDPOINT)"
+              export GITHUB_TOKEN="$(GITHUB-PAT)"
+              codex -p azure exec --model gpt-4o --full-auto --pr-title "Codex: auto-refactor $(Build.SourceBranchName)" --base-branch main --approve-tool-calls
+            displayName: 'Codex Full-Auto Agent'
+
+  - stage: Build
+    displayName: 'Build and Test'
+    dependsOn: CodexAgent
+    condition: or(succeeded(), eq('${{ parameters.runCodexAgent }}', false))
+    jobs:
+      - job: BuildAndTest
+        pool:
+          vmImage: $(agentPool)
+        steps:
+          - checkout: self
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: '3.11'
+          - script: pip install -r requirements.txt pytest pytest-cov
+            displayName: 'Install dependencies'
+          - script: pytest tests/ --junitxml=test-results/results.xml --cov=src --cov-report=xml:coverage.xml -v
+            displayName: 'Run pytest suite'
+          - task: PublishTestResults@2
+            inputs:
+              testResultsFormat: JUnit
+              testResultsFiles: 'test-results/results.xml'
+          - task: Docker@2
+            displayName: 'Build and Push to ACR'
+            inputs:
+              command: buildAndPush
+              containerRegistry: $(azureSubscription)
+              repository: app
+              dockerfile: Dockerfile
+              tags: |
+                $(Build.BuildId)
+                latest
+
+  - stage: DeployFunction
+    displayName: 'Deploy CodexOrchestrator Function'
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: DeployFunctionApp
+        environment: ${{ parameters.deployEnvironment }}
+        pool:
+          vmImage: $(agentPool)
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: AzureFunctionApp@2
+                  inputs:
+                    azureSubscription: $(azureSubscription)
+                    appType: functionAppLinux
+                    appName: $(functionAppName)
+                    package: '$(Pipeline.Workspace)/**/*.zip'
+                    runtimeStack: DOTNET-ISOLATED|8.0
+
+  - stage: Deploy
+    displayName: 'Deploy Application'
+    dependsOn: DeployFunction
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: DeployApp
+        environment: ${{ parameters.deployEnvironment }}
+        pool:
+          vmImage: $(agentPool)
+        strategy:
+          rolling:
+            maxParallel: 2
+            deploy:
+              steps:
+                - task: AzureWebApp@1
+                  inputs:
+                    azureSubscription: $(azureSubscription)
+                    appName: api-codex-service
+                    package: '$(Pipeline.Workspace)/**/*.zip'
+                - task: AzureCLI@2
+                  displayName: 'Emit deploy-complete event'
+                  inputs:
+                    azureSubscription: $(azureSubscription)
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      TOKEN=$(az account get-access-token --resource https://eventhubs.azure.net --query accessToken -o tsv)
+                      curl -s -X POST "https://evhns-codex-prod.servicebus.windows.net/pipeline-events/messages" \
+                        -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+                        -d '{"eventType":"deploy-complete","buildId":"$(Build.BuildId)"}'
