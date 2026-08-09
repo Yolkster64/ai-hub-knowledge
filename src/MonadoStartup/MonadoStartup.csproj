@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>Monado.Startup</RootNamespace>
+    <Description>Presentation-only Monado startup and sign-in state machine: themes, readiness, account-link display states, accessible profile selection, and Control Center handoff. No credential capture, no privileged operations.</Description>
+  </PropertyGroup>
+
+</Project>
