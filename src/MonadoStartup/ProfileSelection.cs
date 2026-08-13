@@ -26,6 +26,8 @@ public sealed class ProfileSelectionModel
 
     public ProfileSelectionModel(IReadOnlyList<OperatorProfile> profiles)
     {
+        ArgumentNullException.ThrowIfNull(profiles);
+
         if (profiles.Count == 0)
         {
             throw new ArgumentException("At least one profile is required.", nameof(profiles));

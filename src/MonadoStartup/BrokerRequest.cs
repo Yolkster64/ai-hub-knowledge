@@ -45,6 +45,8 @@ public sealed record BrokerRequest
         Uri evidenceLink,
         IReadOnlyDictionary<string, string>? payload = null)
     {
+        ArgumentNullException.ThrowIfNull(evidenceLink);
+
         if (string.IsNullOrWhiteSpace(correlationId))
         {
             throw new ArgumentException("A correlation ID is required.", nameof(correlationId));

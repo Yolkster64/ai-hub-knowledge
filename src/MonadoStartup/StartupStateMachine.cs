@@ -34,6 +34,8 @@ public sealed class StartupStateMachine
             throw new ArgumentException("A correlation ID is required.", nameof(correlationId));
         }
 
+        ArgumentNullException.ThrowIfNull(motion);
+
         CorrelationId = correlationId;
         Theme = theme;
         Motion = motion;
@@ -62,6 +64,8 @@ public sealed class StartupStateMachine
     /// <summary>Apply the current readiness snapshot and advance or block accordingly.</summary>
     public ReadinessStatus ApplyReadiness(IReadOnlyCollection<ReadinessItem> items)
     {
+        ArgumentNullException.ThrowIfNull(items);
+
         if (Phase is not (StartupPhase.CheckingReadiness or StartupPhase.ReadinessBlocked))
         {
             throw InvalidPhase(nameof(ApplyReadiness));
@@ -84,6 +88,8 @@ public sealed class StartupStateMachine
     /// <summary>Record the operator's profile choice and advance to the account-link review.</summary>
     public void SelectProfile(OperatorProfile profile)
     {
+        ArgumentNullException.ThrowIfNull(profile);
+
         Require(StartupPhase.ProfileSelection, nameof(SelectProfile));
         _selectedProfile = profile;
         MoveTo(StartupPhase.AccountLinkReview, $"profile '{profile.Id}' selected");
@@ -96,6 +102,8 @@ public sealed class StartupStateMachine
     /// </summary>
     public BrokerRequest RequestAccountLink(Uri evidenceLink)
     {
+        ArgumentNullException.ThrowIfNull(evidenceLink);
+
         Require(StartupPhase.AccountLinkReview, nameof(RequestAccountLink));
         var profile = _selectedProfile!;
         return BrokerRequest.Create(

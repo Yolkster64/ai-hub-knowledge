@@ -86,6 +86,22 @@ public class StartupStateMachineTests
     }
 
     [Fact]
+    public void Null_inputs_are_rejected()
+    {
+        Assert.Throws<ArgumentNullException>(() => new StartupStateMachine("corr", ThemeVariant.Dark, motion: null!));
+
+        var machine = NewMachine();
+        Assert.Throws<ArgumentNullException>(() => machine.ApplyReadiness(null!));
+
+        machine.BeginReadinessCheck();
+        machine.ApplyReadiness(AllReady());
+        Assert.Throws<ArgumentNullException>(() => machine.SelectProfile(null!));
+
+        machine.SelectProfile(Profile(link: AccountLinkState.NotLinked));
+        Assert.Throws<ArgumentNullException>(() => machine.RequestAccountLink(null!));
+    }
+
+    [Fact]
     public void Account_link_request_is_a_typed_broker_request_with_correlation_and_evidence()
     {
         var machine = NewMachine();
@@ -137,6 +153,13 @@ public class BrokerRequestTests
         Assert.Throws<ArgumentException>(() =>
             BrokerRequest.Create("corr", "", ApprovalClass.None, Evidence));
     }
+
+    [Fact]
+    public void Evidence_link_is_required()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            BrokerRequest.Create("corr", "account-link", ApprovalClass.None, evidenceLink: null!));
+    }
 }
 
 public class ProfileSelectionModelTests
@@ -174,6 +197,12 @@ public class ProfileSelectionModelTests
     public void Empty_profile_list_is_rejected()
     {
         Assert.Throws<ArgumentException>(() => new ProfileSelectionModel(Array.Empty<OperatorProfile>()));
+    }
+
+    [Fact]
+    public void Null_profile_list_is_rejected()
+    {
+        Assert.Throws<ArgumentNullException>(() => new ProfileSelectionModel(null!));
     }
 }
 
