@@ -1,0 +1,29 @@
+name: monado-startup-ci
+
+on:
+  push:
+    paths:
+      - 'src/MonadoStartup/**'
+      - 'tests/MonadoStartup.Tests/**'
+      - 'MonadoStartup.sln'
+      - '.github/workflows/monado-startup-ci.yml'
+  pull_request:
+    paths:
+      - 'src/MonadoStartup/**'
+      - 'tests/MonadoStartup.Tests/**'
+      - 'MonadoStartup.sln'
+      - '.github/workflows/monado-startup-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Test
+        run: dotnet test tests/MonadoStartup.Tests --nologo
